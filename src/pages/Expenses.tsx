@@ -26,6 +26,8 @@ export function ExpensesPage() {
   const [period, setPeriod] = useState(currentPeriod())
   const [category, setCategory] = useState<ExpenseCategory | 'all'>('all')
   const [vehicleId, setVehicleId] = useState('all')
+  const [query,setQuery]=useState('')
+  const [selectedId,setSelectedId]=useState<string|null>(null)
   const [editor, setEditor] = useState<
     | { mode: 'vehicle'; expense?: TripExpense }
     | { mode: 'shared'; category: SharedExpenseCategory; expense?: TripExpense }
@@ -48,7 +50,9 @@ export function ExpensesPage() {
     .filter((expense) =>
       vehicleId === 'all' ? true : vehicleId === 'none' ? expense.vehicleId === '' : expense.vehicleId === vehicleId,
     )
+    .filter(e=>`${expenseCategoryLabel[e.category]} ${e.comment} ${state.vehicles.find(v=>v.id===e.vehicleId)?.plate??''}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => b.date.localeCompare(a.date))
+  const selected=rows.find(e=>e.id===selectedId)??rows[0]
 
   function openExpense(expense: TripExpense) {
     if (expenseSkipsVehicle(expense.category)) {
@@ -65,6 +69,7 @@ export function ExpensesPage() {
   return (
     <div className="stack">
       <section className="kpi-grid" aria-label="Расходы без машины">
+        <article className="kpi"><span>Всего по периоду</span><strong className="num">{money(sumExpenses(state.expenses.filter(e=>inPeriod(e.date,period))))}</strong><em>Все категории</em></article>
         {sharedExpenseCategories.map((item) => {
           const matched = state.expenses.filter((expense) => inPeriod(expense.date, period) && expense.category === item)
           const card = (
@@ -108,6 +113,7 @@ export function ExpensesPage() {
         })()}
       </section>
       <div className="toolbar">
+        <input className="search" aria-label="Поиск расходов" placeholder="Статья, комментарий, машина" value={query} onChange={e=>setQuery(e.target.value)}/>
         <select aria-label="Период" value={period} onChange={(event) => setPeriod(event.target.value)}>
           <option value="all">Всё время</option>
           {periods.map((item) => (
@@ -145,7 +151,8 @@ export function ExpensesPage() {
         записывается как есть. Карточки «Топливо», «Платон», «Ремзона» и «Платные дороги» не спрашивают машину. «Общие» — суточные,
         зарплата, погрузка, стоянка и прочее, тоже без машины. Кнопка «Добавить расход» записывает такую статью на выбранный автомобиль.
       </p>
-      <section className="card">
+      <div className="two-col-board"><section className="card">
+        <div className="section-head"><h2>Журнал расходов</h2><span className="muted">{rows.length} операций</span></div>
         {rows.length === 0 ? (
           <Empty title="Расходов нет" text="Топливо и общие расходы можно записать без машины. Суточные и зарплату можно привязать к автомобилю." />
         ) : (
@@ -165,10 +172,10 @@ export function ExpensesPage() {
                 {rows.map((expense) => {
                   const vehicle = state.vehicles.find((item) => item.id === expense.vehicleId)
                   return (
-                    <tr key={expense.id}>
+                    <tr key={expense.id} aria-selected={selected?.id===expense.id} onClick={()=>setSelectedId(expense.id)} className="selectable-row">
                       <td>{dateRu(expense.date)}</td>
                       <td>{expense.vehicleId ? (vehicle ? vehicle.plate : '—') : 'Без машины'}</td>
-                      <td>{expenseCategoryLabel[expense.category]}</td>
+                      <td><button type="button" className="linkish" onClick={()=>setSelectedId(expense.id)}>{expenseCategoryLabel[expense.category]}</button></td>
                       <td>{expense.comment || '—'}</td>
                       <td className="num">
                         <ExpenseAmount category={expense.category} amount={expense.amount} vat={expense.vat} />
@@ -201,7 +208,7 @@ export function ExpensesPage() {
             </table>
           </div>
         )}
-      </section>
+      </section><aside className="card detail-pane"><div className="section-head"><h2>Детали операции</h2></div>{selected ? <><h2 className="num">{money(expenseWithVat(selected.category,selected.amount,selected.vat))}</h2><p className="muted">{expenseCategoryLabel[selected.category]} · {dateRu(selected.date)}</p><dl className="trip-facts"><div><dt>Машина</dt><dd>{state.vehicles.find(v=>v.id===selected.vehicleId)?.plate??'Без машины'}</dd></div><div><dt>Рейс</dt><dd>{state.trips.find(t=>t.id===selected.tripId)?.number??'Без привязки'}</dd></div><div><dt>Комментарий</dt><dd>{selected.comment||'—'}</dd></div></dl>{allowed?<button type="button" className="btn primary" onClick={()=>openExpense(selected)}>Изменить расход</button>:null}</>:<Empty title="Выберите расход"/>}<p className="hint">Импорт отчётов и автоматическая сверка будут подключаться отдельным этапом. Сейчас доступен ручной учёт.</p></aside></div>
       {editor ? (
         <Drawer
           title={

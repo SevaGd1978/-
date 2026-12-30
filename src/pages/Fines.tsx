@@ -3,7 +3,7 @@ import { useAuth } from '../auth'
 import { dateRu, money } from '../format'
 import { GIBDD_SITE, normalizeSts, splitPlate, stsLooksValid, type GibddFine } from '../gibdd'
 import { useData } from '../store'
-import { Empty } from '../ui'
+import { Badge, Empty } from '../ui'
 
 export function FinesPage() {
   const { state, saveVehicle } = useData()
@@ -11,6 +11,9 @@ export function FinesPage() {
   const [stsById, setStsById] = useState<Record<string, string>>(() =>
     Object.fromEntries(state.vehicles.map((vehicle) => [vehicle.id, vehicle.sts])),
   )
+  const [query,setQuery]=useState('')
+  const [checked,setChecked]=useState<Record<string,{fines:GibddFine[];at:string}>>({})
+  const [filter,setFilter]=useState<'all'|'fines'|'unchecked'|'clear'>('all')
   const [activeId, setActiveId] = useState<string | null>(null)
   const [captcha, setCaptcha] = useState<{ id: string; image: string } | null>(null)
   const [word, setWord] = useState('')
@@ -91,6 +94,7 @@ export function FinesPage() {
         return
       }
       setFines(body.fines ?? [])
+      setChecked(prev=>({...prev,[active.id]:{fines:body.fines??[],at:new Date().toLocaleString('ru-RU')}}))
       setCaptcha(null)
     } catch {
       setError('Сервис Госавтоинспекции не ответил. Повторите проверку чуть позже.')
@@ -99,11 +103,16 @@ export function FinesPage() {
     }
   }
 
+  const vehicles=state.vehicles.filter(v=>`${v.plate} ${v.model}`.toLowerCase().includes(query.trim().toLowerCase())).filter(v=>filter==='all'||(filter==='fines'&&!!checked[v.id]?.fines.length)||(filter==='unchecked'&&!checked[v.id])||(filter==='clear'&&checked[v.id]?.fines.length===0))
+  const results=Object.values(checked)
+  const total=results.flatMap(r=>r.fines).reduce((sum,f)=>sum+f.amount,0)
   return (
     <div className="stack">
+      <section className="kpi-grid"><article className="kpi"><span>Машин в парке</span><strong className="num">{state.vehicles.length}</strong><em>{state.vehicles.filter(v=>stsLooksValid(stsOf(v.id,v.sts))).length} с заполненным СТС</em></article><article className="kpi"><span>К проверке</span><strong className="num">{state.vehicles.filter(v=>!checked[v.id]).length}</strong><em>В текущем сеансе</em></article><article className="kpi"><span>Найдены штрафы</span><strong className="num neg">{results.flatMap(r=>r.fines).length}</strong><em>По проверенным машинам</em></article><article className="kpi"><span>К оплате</span><strong className="num neg">{money(total)}</strong><em>По данным проверок в сеансе</em></article></section>
+      <div className="two-col-board">
       <section className="card">
         <div className="section-head">
-          <h2>Штрафы ГИБДД</h2>
+          <h2>Машины и проверки</h2>
         </div>
         <p className="hint">
           Неоплаченные штрафы запрашиваются у Госавтоинспекции на сервисе.гибдд.рф. Нужны госномер машины и номер СТС.
@@ -113,8 +122,9 @@ export function FinesPage() {
           </a>
           .
         </p>
-        {state.vehicles.length === 0 ? (
-          <Empty title="В парке нет машин" text="Добавьте машину в разделе «Парк», затем вернитесь к проверке." />
+        <div className="toolbar"><input className="search" aria-label="Поиск машины для проверки" placeholder="Госномер или модель" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Результат проверки" value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="all">Все машины</option><option value="fines">Есть штрафы</option><option value="unchecked">К проверке</option><option value="clear">Без штрафов</option></select></div>
+        {vehicles.length === 0 ? (
+          <Empty title="Машин не найдено" text="Измените фильтр или добавьте машину в парке." />
         ) : (
           <div className="table-wrap">
             <table className="fleet-sheet">
@@ -123,12 +133,12 @@ export function FinesPage() {
                   <th>Номер</th>
                   <th>Модель</th>
                   <th>СТС</th>
-                  <th />
+                  <th>Результат</th><th />
                 </tr>
               </thead>
               <tbody>
-                {state.vehicles.map((vehicle) => (
-                  <tr key={vehicle.id} aria-selected={vehicle.id === activeId}>
+                {vehicles.map((vehicle) => (
+                  <tr key={vehicle.id} aria-selected={vehicle.id === activeId} className="selectable-row">
                     <td>
                       <strong>{vehicle.plate}</strong>
                     </td>
@@ -142,6 +152,7 @@ export function FinesPage() {
                         onChange={(event) => setStsById((current) => ({ ...current, [vehicle.id]: event.target.value }))}
                       />
                     </td>
+                    <td>{checked[vehicle.id] ? <><Badge tone={checked[vehicle.id].fines.length?'bad':'good'}>{checked[vehicle.id].fines.length?'Есть штрафы':'Без штрафов'}</Badge><small className="muted">{checked[vehicle.id].at}</small></>:<Badge tone={stsLooksValid(stsOf(vehicle.id,vehicle.sts))?'warn':'slate'}>{stsLooksValid(stsOf(vehicle.id,vehicle.sts))?'К проверке':'Нет СТС'}</Badge>}</td>
                     <td>
                       <button type="button" className="btn small" disabled={pending} onClick={() => void openCheck(vehicle.id)}>
                         Проверить
@@ -155,7 +166,7 @@ export function FinesPage() {
         )}
       </section>
       {active ? (
-        <section className="card" aria-label={`Проверка ${active.plate}`}>
+        <section className="card detail-pane" aria-label={`Проверка ${active.plate}`}>
           <div className="section-head">
             <h2>{active.plate}</h2>
           </div>
@@ -208,7 +219,8 @@ export function FinesPage() {
             )
           ) : null}
         </section>
-      ) : null}
+      ) : <aside className="card detail-pane"><div className="section-head"><h2>Штрафы автомобиля</h2></div><Empty title="Выберите машину" text="Нажмите «Проверить», чтобы получить данные от Госавтоинспекции. Результаты не сохраняются после выхода из раздела."/></aside>}
+      </div>
     </div>
   )
 }

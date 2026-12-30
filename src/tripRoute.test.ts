@@ -7,6 +7,8 @@ import {
   validateTripRoute,
 } from './tripRoute.ts'
 import type { Trip } from './types.ts'
+import { routePlan, planDistance } from './routePlan'
+import { legKey, type RoadLeg } from './roads'
 
 const round1: Trip = {
   id: 't1',
@@ -53,4 +55,17 @@ const round2 = finalizeTripRoute({
 assert.equal(tripRoadPairs(round2).length, 5)
 assert.equal(tripOdometerKm(round2), 900)
 
-console.log('tripRoute tests ok')
+const plan=routePlan(round2,{})
+assert.deepEqual(plan.map(leg=>leg.loaded),[false,true,false,true,false])
+assert.equal(planDistance(plan),null)
+const roads:Record<string,RoadLeg>={}
+plan.forEach((leg,i)=>{roads[legKey(leg.from,leg.to)]={...leg,km:(i+1)*100,minutes:null,federalKm:null,geometry:null}})
+const complete=routePlan(round2,roads)
+assert.equal(planDistance(complete),1500)
+assert.equal(planDistance(complete.filter(l=>l.loaded)),600)
+assert.equal(planDistance(complete.filter(l=>!l.loaded)),900)
+assert.equal(planDistance([]),0)
+const direct=finalizeTripRoute({...round1,routeKind:'direct',to:'Самара'})
+assert.equal(routePlan(direct,{}).length,1)
+assert.equal(routePlan(direct,{})[0].loaded,true)
+console.log('tripRoute and route-plan tests ok')

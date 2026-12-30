@@ -13,22 +13,30 @@ export function PaymentsPage({ onOpenTrip }: { onOpenTrip: (id: string) => void 
   const { can } = useAuth()
   const allowed = can('payments')
   const [onlyDebt, setOnlyDebt] = useState(true)
+  const [dueFilter,setDueFilter]=useState<'all'|'overdue'|'week'>('all')
+  const [query,setQuery]=useState('')
+  const [selectedId,setSelectedId]=useState<string|null>(null)
+  const [view,setView]=useState<'debts'|'journal'>('debts')
   const [editor, setEditor] = useState<{ payment?: Payment; tripId?: string } | null>(null)
   const [confirm, setConfirm] = useState<{ text: string; run: () => void } | null>(null)
   const today = todayIso()
+  const weekDate=new Date();weekDate.setDate(weekDate.getDate()+7);const week= `${weekDate.getFullYear()}-${String(weekDate.getMonth()+1).padStart(2,'0')}-${String(weekDate.getDate()).padStart(2,'0')}`
 
-  const tripRows = [...state.trips]
+  const allRows = [...state.trips]
     .map((trip) => {
       const paid = sumAmounts(state.payments.filter((payment) => payment.tripId === trip.id))
       const debt = debtOf(trip, paid)
       return { trip, paid, debt, overdue: isOverdue(trip, debt, today) }
     })
-    .filter((row) => (onlyDebt ? row.debt > 0 : true))
+  const overdueRows=allRows.filter(r=>r.overdue)
+  const dueWeek=allRows.filter(r=>r.debt>0 && r.trip.payDue>=today && r.trip.payDue<=week)
+  const tripRows=allRows.filter(row=>!onlyDebt||row.debt>0).filter(row=>dueFilter==='all'||(dueFilter==='overdue'&&row.overdue)||(dueFilter==='week'&&row.debt>0&&row.trip.payDue>=today&&row.trip.payDue<=week)).filter(row=>`${row.trip.number} ${row.trip.customer} ${tripRouteLabel(row.trip)}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => {
       if (a.overdue !== b.overdue) return a.overdue ? -1 : 1
       return (a.trip.payDue || '9999').localeCompare(b.trip.payDue || '9999')
     })
 
+  const selected=tripRows.find(r=>r.trip.id===selectedId)??tripRows[0]
   const journal = [...state.payments].sort((a, b) => b.date.localeCompare(a.date))
   const debtTotal = sumAmounts(
     state.trips.map((trip) => ({
@@ -48,19 +56,22 @@ export function PaymentsPage({ onOpenTrip }: { onOpenTrip: (id: string) => void 
           <em>По всем незакрытым рейсам</em>
         </article>
         <article className="kpi">
-          <span>Записей об оплате</span>
-          <strong className="num">{state.payments.length}</strong>
-          <em>Авансы и закрывающие платежи</em>
+          <span>Просрочено</span><strong className="num neg">{money(sumAmounts(overdueRows.map(r=>({amount:r.debt}))))}</strong><em>{overdueRows.length} рейсов</em>
         </article>
+        <article className="kpi"><span>Ближайшие 7 дней</span><strong className="num">{money(sumAmounts(dueWeek.map(r=>({amount:r.debt}))))}</strong><em>Ожидаемые платежи</em></article>
+        <article className="kpi"><span>Получено за всё время</span><strong className="num pos">{money(sumAmounts(state.payments))}</strong><em>{state.payments.length} поступлений</em></article>
       </section>
       <div className="toolbar">
         <div className="chips">
-          <button type="button" className="chip" aria-pressed={onlyDebt} onClick={() => setOnlyDebt(true)}>
+          <button type="button" className="chip" aria-pressed={view==='debts'&&onlyDebt&&dueFilter==='all'} onClick={() => {setOnlyDebt(true);setDueFilter('all');setView('debts')}}>
             Только долги
           </button>
-          <button type="button" className="chip" aria-pressed={!onlyDebt} onClick={() => setOnlyDebt(false)}>
+          <button type="button" className="chip" aria-pressed={view==='debts'&&!onlyDebt&&dueFilter==='all'} onClick={() => {setOnlyDebt(false);setDueFilter('all');setView('debts')}}>
             Все рейсы
           </button>
+          <button type="button" className="chip" aria-pressed={view==='debts'&&dueFilter==='overdue'} onClick={()=>{setDueFilter('overdue');setView('debts')}}>Просрочка · {overdueRows.length}</button>
+          <button type="button" className="chip" aria-pressed={view==='debts'&&dueFilter==='week'} onClick={()=>{setDueFilter('week');setView('debts')}}>7 дней · {dueWeek.length}</button>
+          <button type="button" className="chip" aria-pressed={view==='journal'} onClick={()=>setView('journal')}>Журнал оплат</button>
         </div>
         {allowed ? (
           <button type="button" className="btn primary" onClick={() => setEditor({})}>
@@ -70,9 +81,8 @@ export function PaymentsPage({ onOpenTrip }: { onOpenTrip: (id: string) => void 
       </div>
       {allowed ? null : <p className="hint">Просмотр. Принимать оплату может тот, у кого есть это право.</p>}
 
-      <section className="card">
-        <div className="section-head">
-          <h2>Оплата за рейсы</h2>
+      {view==='debts'?<div className="two-col-board"><section className="card">
+        <div className="section-head"><h2>Оплата за рейсы</h2><input className="search" aria-label="Поиск оплаты" placeholder="Рейс или заказчик" value={query} onChange={e=>setQuery(e.target.value)}/>
         </div>
         {tripRows.length === 0 ? (
           <Empty title={onlyDebt ? 'Неоплаченных рейсов нет' : 'Рейсов нет'} />
@@ -92,7 +102,7 @@ export function PaymentsPage({ onOpenTrip }: { onOpenTrip: (id: string) => void 
               </thead>
               <tbody>
                 {tripRows.map((row) => (
-                  <tr key={row.trip.id}>
+                  <tr key={row.trip.id} className="selectable-row" aria-selected={selected?.trip.id===row.trip.id} onClick={()=>setSelectedId(row.trip.id)}>
                     <td>
                       <button type="button" className="linkish" onClick={() => onOpenTrip(row.trip.id)}>
                         {row.trip.number}
@@ -122,9 +132,9 @@ export function PaymentsPage({ onOpenTrip }: { onOpenTrip: (id: string) => void 
             </table>
           </div>
         )}
-      </section>
+      </section><aside className="card detail-pane"><div className="section-head"><h2>Платёж по рейсу</h2></div>{selected?<><h2>{selected.trip.number}</h2><p>{selected.trip.customer}</p><p className="muted">{tripRouteLabel(selected.trip)}</p>{selected.overdue?<Badge tone="bad">Просрочено</Badge>:null}<ul className="trip-sums"><li><span>Ставка</span><strong className="num">{money(selected.trip.rate)}</strong></li><li><span>Получено</span><strong className="num pos">{money(selected.paid)}</strong></li><li><span>К оплате</span><strong className="num">{money(selected.debt)}</strong></li></ul><div className="trip-pay-track"><span style={{width:`${selected.trip.rate>0?Math.min(100,selected.paid/selected.trip.rate*100):0}%`}}/></div><p className="muted">Срок: {selected.trip.payDue?dateRu(selected.trip.payDue):'не задан'}</p>{allowed&&selected.trip.status!=='cancelled'?<button className="btn primary" type="button" onClick={()=>setEditor({tripId:selected.trip.id})}>+ Принять оплату</button>:null}<button type="button" className="btn ghost" onClick={()=>onOpenTrip(selected.trip.id)}>Открыть рейс</button></>:<Empty title="Выберите рейс"/>}</aside></div>:null}
 
-      <section className="card">
+      {view==='journal'?<section className="card">
         <div className="section-head">
           <h2>Журнал оплат</h2>
         </div>
@@ -190,7 +200,7 @@ export function PaymentsPage({ onOpenTrip }: { onOpenTrip: (id: string) => void 
             </table>
           </div>
         )}
-      </section>
+      </section>:null}
 
       {editor ? (
         <Drawer title={editor.payment ? 'Изменить оплату' : 'Оплата за рейс'} onClose={() => setEditor(null)}>

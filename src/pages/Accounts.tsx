@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { PRESETS, RIGHTS, presetFor, rightLabel, sameRights, type PublicUser, type Right } from '../access'
 import { useAuth } from '../auth'
-import { ConfirmDialog, Drawer, Empty, Field } from '../ui'
+import { Badge, ConfirmDialog, Empty, Field } from '../ui'
 
 interface Editor {
   id: string | null
@@ -19,6 +19,7 @@ export function AccountsPage() {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState<{ id: string; name: string } | null>(null)
+  const [query,setQuery]=useState('')
   const [preset, setPreset] = useState('dispatcher')
 
   async function load() {
@@ -102,14 +103,16 @@ export function AccountsPage() {
 
   return (
     <div className="stack">
-      <div className="toolbar">
+      <section className="kpi-grid"><article className="kpi"><span>Сотрудники</span><strong className="num">{users.length}</strong><em>Все учётные записи</em></article><article className="kpi"><span>Администраторы</span><strong className="num">{users.filter(u=>u.rights.includes('users')).length}</strong><em>Управление доступом</em></article><article className="kpi"><span>Диспетчеры</span><strong className="num">{users.filter(u=>presetFor(u.rights)==='dispatcher').length}</strong><em>Типовой набор</em></article><article className="kpi"><span>Другие роли</span><strong className="num">{users.filter(u=>!u.rights.includes('users')&&presetFor(u.rights)!=='dispatcher').length}</strong><em>Настраиваемые права</em></article></section>
+      <div className="toolbar"><input className="search" aria-label="Поиск сотрудников" placeholder="Имя или логин" value={query} onChange={e=>setQuery(e.target.value)}/>
         <p className="hint">Права ограничивают запись. Смотреть рейсы и деньги может любой, кто вошёл.</p>
         <button type="button" className="btn primary" onClick={openNew}>
           Новая учётная запись
         </button>
       </div>
       {error && !editor ? <p className="form-error">{error}</p> : null}
-      <section className="card">
+      <div className="accounts-board"><section className="card">
+        <div className="section-head"><h2>Сотрудники</h2><span className="muted">{users.length} учётных записей</span></div>
         {users.length === 0 ? (
           <Empty title="Учётных записей нет" />
         ) : (
@@ -118,19 +121,19 @@ export function AccountsPage() {
               <thead>
                 <tr>
                   <th>Имя</th>
-                  <th>Логин</th>
+                  <th>Роль</th>
                   <th>Права</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {users.map((account) => (
-                  <tr key={account.id}>
+                {users.filter(a=>`${a.name} ${a.username}`.toLowerCase().includes(query.trim().toLowerCase())).map((account) => (
+                  <tr key={account.id} className="selectable-row" aria-selected={editor?.id===account.id}>
                     <td>
-                      {account.name}
+                      <button className="linkish" type="button" onClick={()=>openExisting(account)}>{account.name}</button><small className="muted">{account.username}</small>
                       {account.id === user?.id ? <span className="badge tone-slate">это вы</span> : null}
                     </td>
-                    <td>{account.username}</td>
+                    <td><Badge tone={account.rights.includes('users')?'warn':'info'}>{PRESETS.find(p=>p.id===presetFor(account.rights))?.label??'Свой набор'}</Badge></td>
                     <td>{account.rights.length ? account.rights.map(rightLabel).join(', ') : 'только просмотр'}</td>
                     <td className="row-actions">
                       <button type="button" className="text-btn" onClick={() => openExisting(account)}>
@@ -152,7 +155,7 @@ export function AccountsPage() {
         )}
       </section>
       {editor ? (
-        <Drawer title={editor.id ? 'Учётная запись' : 'Новая учётная запись'} onClose={() => setEditor(null)}>
+        <aside className="card detail-pane"><div className="section-head"><h2>{editor.id?'Настройка доступа':'Новая учётная запись'}</h2></div>
           <div className="form-grid">
             <Field label="Имя" wide>
               <input value={editor.name} onChange={(event) => setEditor({ ...editor, name: event.target.value })} />
@@ -206,8 +209,9 @@ export function AccountsPage() {
               Сохранить
             </button>
           </div>
-        </Drawer>
-      ) : null}
+        </aside>
+      ) : <aside className="card detail-pane"><div className="section-head"><h2>Настройка доступа</h2></div><Empty title="Выберите сотрудника" text="Нажмите «Изменить» для управления правами. Права ограничивают запись; просмотр регулируется действующей моделью приложения."/></aside>}
+      </div>
       {confirm ? (
         <ConfirmDialog
           text={`Удалить учётную запись «${confirm.name}»?`}

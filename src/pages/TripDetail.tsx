@@ -13,7 +13,7 @@ import {
 import { CopyTripDrawer, PaymentForm, TripForm } from '../forms'
 import { RoadMap } from '../RoadMap'
 import { useAuth } from '../auth'
-import { federalLabel, legKey } from '../roads'
+import { routePlan, planDistance } from '../routePlan'
 import { formatOdometer, tripOdometerKm, tripRoadPairs, tripRouteKindLabel, tripRouteLabel } from '../tripRoute.ts'
 import { tripRouteDetail } from '../tripRouteRoad.ts'
 import { useData } from '../store'
@@ -27,6 +27,7 @@ export function TripDetail({ id, onBack, onOpen }: { id: string; onBack: () => v
   const editTrip = can('trips')
   const editPayment = can('payments')
   const trip = state.trips.find((item) => item.id === id)
+  const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [copying, setCopying] = useState(false)
   const [paymentEditor, setPaymentEditor] = useState<Payment | 'new' | null>(null)
@@ -48,8 +49,13 @@ export function TripDetail({ id, onBack, onOpen }: { id: string; onBack: () => v
   const paid = sumAmounts(payments)
   const debt = debtOf(trip, paid)
   const overdue = isOverdue(trip, debt, todayIso())
-  const firstLeg = routePairs[0] ? routes[legKey(routePairs[0].from, routePairs[0].to)] : undefined
-  const odometerRun = tripOdometerKm(trip)
+  const legs = routePlan(trip, routes)
+  const loaded = legs.filter(leg => leg.loaded)
+  const empty = legs.filter(leg => !leg.loaded)
+  const showKm = (value: number | null) => value == null ? (ready ? '—' : '…') : `${value.toLocaleString('ru-RU')} км`
+  const hasMap = legs.some(leg => leg.road?.geometry?.coordinates.length)
+  const missing = legs.filter(leg => leg.road?.km !== 0 && !leg.road?.geometry?.coordinates.length).length
+  const odometerRun = trip.routeKind === 'round2' && trip.odometerUnload2 == null ? null : tripOdometerKm(trip)
 
   function changeStatus(status: TripStatus) {
     void saveTrip({ ...trip!, status })
@@ -92,82 +98,45 @@ export function TripDetail({ id, onBack, onOpen }: { id: string; onBack: () => v
         ) : null}
       </div>
 
-      <section className="card hero">
-        <div className="card-top">
-          <div className="route route-hero route-hero-long">
-            <span className="route-text">{tripRouteLabel(trip)}</span>
-          </div>
-          <Badge tone={tripTone(trip.status)}>{tripStatusLabel[trip.status]}</Badge>
+      <section className="kpi-grid" aria-label="Пробег рейса">
+        <article className="kpi"><span>Расчётный пробег</span><strong className="num">{showKm(planDistance(legs))}</strong><em>Все участки маршрута</em></article>
+        <article className="kpi"><span>С грузом</span><strong className="num">{showKm(planDistance(loaded))}</strong><em>Погрузка → выгрузка</em></article>
+        <article className="kpi"><span>Порожний пробег</span><strong className="num">{showKm(planDistance(empty))}</strong><em>Выезд, переходы и возврат</em></article>
+        <article className="kpi"><span>По одометру</span><strong className="num">{showKm(odometerRun)}</strong><em>{odometerRun == null ? 'Заполнить после выгрузки' : 'От первой погрузки до последней выгрузки'}</em></article>
+      </section>
+      <div className="route-detail-board">
+        <div className="route-detail-main">
+          <section className="card">
+            <div className="section-head"><h2>Маршрут рейса</h2><Badge tone={tripTone(trip.status)}>{tripStatusLabel[trip.status]}</Badge></div>
+            <div className="route route-hero route-hero-long">{tripRouteLabel(trip)}</div>
+            <p className="muted">{tripRouteKindLabel(trip.routeKind ?? 'direct')} · {tripRouteDetail(routes,ready,trip)}</p>
+            <div className="route-map-head"><span className="chip" aria-pressed="true">План маршрута</span><span className="chip" aria-disabled="true">GPS: нет данных</span>{hasMap ? <button type="button" className="btn ghost" onClick={()=>setExpanded(v=>!v)}>{expanded?'Свернуть карту':'Развернуть карту'}</button> : null}</div>
+            {hasMap ? <RoadMap legs={legs} expanded={expanded}/> : <div className="route-missing">{ready ? 'Карта пока недоступна: нет данных маршрута по дорогам.' : 'Считаем маршрут по дорогам…'}</div>}
+            <div className="route-legend"><span><i className="legend-line"/>С грузом</span><span><i className="legend-line empty-leg"/>Порожнее плечо</span><span className="road-note">{missing>0 && ready ? `Нет геометрии: ${missing} из ${legs.length} плеч. ` : ''}Плановый маршрут, не GPS-позиция.</span></div>
+            <p className="road-note">Километраж по автодорогам OpenStreetMap; расчёт не учитывает все специальные ограничения для грузовиков.</p>
+          </section>
+          <section className="card"><div className="section-head"><h2>Плечи рейса</h2><span className="muted">Плановое расстояние</span></div>
+            <ol className="route-leg-list">{legs.map(leg=><li key={leg.index} className={leg.loaded?'loaded':undefined}><span className="leg-index">{String(leg.index+1).padStart(2,'0')}</span><div className="leg-info"><strong>{leg.from} → {leg.to}</strong><small>{leg.loaded?'С грузом':'Порожний участок'}</small></div><span className="leg-distance">{showKm(leg.road?.km??null)}</span></li>)}</ol>
+            <p className="road-note">Одометр: погрузка {formatOdometer(trip.odometerLoad1)}, выгрузка {formatOdometer(trip.odometerUnload1)}{(trip.routeKind??'direct')==='round2'?` · погрузка 2 ${formatOdometer(trip.odometerLoad2)}, выгрузка 2 ${formatOdometer(trip.odometerUnload2)}`:''}</p>
+          </section>
         </div>
-        {(trip.routeKind ?? 'direct') !== 'direct' ? (
-          <p className="muted">{tripRouteKindLabel(trip.routeKind ?? 'direct')}</p>
-        ) : null}
-        <p className="muted">
-          {dateRu(trip.date)} · {trip.customer} · {trip.cargo}
-          {trip.weightTons ? ` · ${tons(trip.weightTons)}` : ''}
-        </p>
-        <p>
-          {vehicle ? `${vehicle.kind} ${vehicle.model}, ${vehicle.plate}` : 'Машина не найдена'}
-          {' · '}
-          {driver ? `${driver.name}${driver.phone ? `, ${driver.phone}` : ''}` : 'Водитель не найден'}
-        </p>
-        <label className="status-line">
-          <span>Статус рейса</span>
-          <select
-            value={trip.status}
-            disabled={!editTrip}
-            onChange={(event) => changeStatus(event.target.value as TripStatus)}
-          >
-            {tripStatuses.map((item) => (
-              <option key={item} value={item}>
-                {tripStatusLabel[item]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {trip.note ? <p className="note">{trip.note}</p> : null}
-        {trip.status === 'cancelled' ? (
-          <p className="banner">Рейс отменён. Долг не начисляется, уже понесённые расходы остаются в учёте.</p>
-        ) : null}
-        {overdue ? <p className="banner banner-bad">Срок оплаты {dateRu(trip.payDue)} прошёл, к оплате {money(debt)}.</p> : null}
-        <p>
-          По автодорогам: {tripRouteDetail(routes, ready, trip)}
-          {federalLabel(firstLeg?.federalKm) ? ` · ${federalLabel(firstLeg?.federalKm)}` : ''}
-        </p>
-        <p className="muted">
-          Одометр: погрузка {formatOdometer(trip.odometerLoad1)}, выгрузка {formatOdometer(trip.odometerUnload1)}
-          {(trip.routeKind ?? 'direct') === 'round2'
-            ? ` · погрузка 2 ${formatOdometer(trip.odometerLoad2)}, выгрузка 2 ${formatOdometer(trip.odometerUnload2)}`
-            : ''}
-          {odometerRun != null ? ` · пробег ${odometerRun.toLocaleString('ru-RU')} км` : ''}
-        </p>
-        {firstLeg?.geometry ? <RoadMap geometry={firstLeg.geometry} /> : null}
-        {firstLeg?.geometry ? (
-          <p className="road-note">
-            Карта первого плеча. Километраж по OpenStreetMap, © OpenStreetMap.
-            {routePairs.length > 1 ? ` Всего плеч: ${routePairs.length}.` : ''}
-          </p>
-        ) : null}
-      </section>
-
-      <section className="econ">
-        <article>
-          <span>Ставка</span>
-          <strong className="num">{money(trip.rate)}</strong>
-        </article>
-        <article>
-          <span>Оплачено</span>
-          <strong className="num">{money(paid)}</strong>
-        </article>
-        <article className="is-debt">
-          <span>К оплате</span>
-          <strong className="num">{money(debt)}</strong>
-        </article>
-      </section>
-      <p className="muted">
-        Срок оплаты: {trip.payDue ? dateRu(trip.payDue) : 'не задан'}. Топливо, Платон и платные дороги записываются отдельно,
-        без машины. Суточные можно провести по машине или в общие расходы.
-      </p>
+        <aside className="card route-detail-side route-side-summary" aria-label="Карточка рейса">
+          <div className="section-head"><h2>Карточка рейса</h2></div>
+          <h2>{trip.customer}</h2><p className="muted">{dateRu(trip.date)}</p>
+          <dl className="trip-facts"><div><dt>Груз</dt><dd>{trip.cargo}{trip.weightTons ? ` · ${tons(trip.weightTons)}` : ''}</dd></div><div><dt>Машина / водитель</dt><dd>{vehicle ? `${vehicle.model} · ${vehicle.plate}` : 'Машина не найдена'}</dd><dd>{driver ? `${driver.name}${driver.phone ? ` · ${driver.phone}` : ''}` : 'Водитель не найден'}</dd></div></dl>
+          <label className="status-line"><span>Статус рейса</span><select value={trip.status} disabled={!editTrip} onChange={event=>changeStatus(event.target.value as TripStatus)}>{tripStatuses.map(item=><option key={item} value={item}>{tripStatusLabel[item]}</option>)}</select></label>
+          {trip.note ? <p className="note">{trip.note}</p> : null}
+          {trip.status === 'cancelled' ? <p className="banner">Рейс отменён. Долг не начисляется.</p> : null}
+          {overdue ? <p className="banner banner-bad">Просрочено с {dateRu(trip.payDue)}.</p> : null}
+          <h3>Оплата</h3><ul className="trip-sums"><li><span>Ставка</span><strong className="num">{money(trip.rate)}</strong></li><li><span>Получено</span><strong className="num pos">{money(paid)}</strong></li><li><span>К оплате</span><strong className="num">{money(debt)}</strong></li></ul>
+          <div className="trip-pay-track" aria-label="Доля оплаченной ставки"><span style={{width:`${trip.rate>0?Math.min(100,Math.max(0,paid/trip.rate*100)):0}%`}}/></div>
+          <p className="muted">Срок оплаты: {trip.payDue ? dateRu(trip.payDue) : 'не задан'}</p>
+          {editPayment && trip.status!=='cancelled' ? <button type="button" className="btn primary" onClick={()=>setPaymentEditor('new')}>+ Принять оплату</button>:null}
+          {editTrip ? <button type="button" className="btn ghost" onClick={()=>setEditing(true)}>Редактировать рейс</button>:null}
+          {editTrip ? <button type="button" className="btn ghost" onClick={()=>setCopying(true)}>Копировать рейс</button>:null}
+        </aside>
+      </div>
+      <p className="muted">Топливо, Платон и платные дороги записываются отдельно, без машины. Суточные можно провести по машине или в общие расходы.</p>
 
       <section className="card">
           <div className="section-head">

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { debtOf, isOverdue, payMark, sumAmounts } from '../calc'
 import {
-  dateRu,
+  currentPeriod, dateRu, periodTitle,
   money,
   todayIso,
   tripStatusLabel,
@@ -9,7 +9,6 @@ import {
   tripTone,
 } from '../format'
 import { CopyTripDrawer, TripForm } from '../forms'
-import { RoadMap } from '../RoadMap'
 import { useAuth } from '../auth'
 import { federalLabel, legKey } from '../roads'
 import { tripRoadPairs, tripRouteLabel, tripRouteSearchText } from '../tripRoute.ts'
@@ -25,6 +24,10 @@ export function TripList({ onOpen }: { onOpen: (id: string) => void }) {
   const allowed = can('trips')
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<TripStatus | 'all'>('all')
+  const [view, setView] = useState<'all' | 'active' | 'debt' | 'overdue' | 'closed'>('all')
+  const [period, setPeriod] = useState('all')
+  const [vehicleFilter, setVehicleFilter] = useState('all')
+  const [columns, setColumns] = useState(false)
   const [creating, setCreating] = useState(false)
   const [copySource, setCopySource] = useState<Trip | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -58,6 +61,9 @@ export function TripList({ onOpen }: { onOpen: (id: string) => void }) {
           overdue: isOverdue(trip, debt, today),
         }
       })
+      .filter((row) => period === 'all' || row.trip.date.startsWith(period))
+      .filter((row) => vehicleFilter === 'all' || row.trip.vehicleId === vehicleFilter)
+      .filter((row) => view === 'all' || (view === 'active' && ['planned', 'loading', 'in_transit'].includes(row.trip.status)) || (view === 'debt' && row.debt > 0) || (view === 'overdue' && row.overdue) || (view === 'closed' && row.trip.status === 'closed'))
       .filter((row) => (status === 'all' ? true : row.trip.status === status))
       .filter((row) => {
         if (!needle) return true
@@ -74,13 +80,29 @@ export function TripList({ onOpen }: { onOpen: (id: string) => void }) {
           .toLowerCase()
         return haystack.includes(needle)
       })
-  }, [query, state, status, today])
+  }, [query, state, status, today, view, period, vehicleFilter])
 
+  const allRows = state.trips.map(trip => {
+    const debt = debtOf(trip, sumAmounts(state.payments.filter(p => p.tripId === trip.id)))
+    return { trip, debt, overdue: isOverdue(trip, debt, today) }
+  })
+  const activeCount = allRows.filter(r => ['planned', 'loading', 'in_transit'].includes(r.trip.status)).length
+  const totalDebt = sumAmounts(allRows.map(r => ({amount:r.debt})))
+  const overdueRows = allRows.filter(r => r.overdue)
+  const periods = [...new Set([currentPeriod(), ...state.trips.map(t => t.date.slice(0,7))])].sort().reverse()
+  const filters = [ ['all', 'Все', allRows.length], ['active', 'В работе', activeCount], ['debt', 'К оплате', allRows.filter(r => r.debt > 0).length], ['overdue', 'Просрочены', overdueRows.length], ['closed', 'Закрытые', allRows.filter(r => r.trip.status === 'closed').length] ] as const
   const selected =
     selectedId === '' ? null : (rows.find((row) => row.trip.id === selectedId) ?? rows[0] ?? null)
 
   return (
     <div className="stack">
+      <section className="kpi-grid" aria-label="Рейсы и оплаты">
+        <article className="kpi"><span>Всего рейсов</span><strong className="num">{allRows.length}</strong><em>За всё время</em></article>
+        <article className="kpi"><span>В работе</span><strong className="num">{activeCount}</strong><em>План, погрузка и путь</em></article>
+        <article className="kpi"><span>К получению</span><strong className="num">{money(totalDebt)}</strong><em>{allRows.filter(r=>r.debt>0).length} неоплаченных рейсов</em></article>
+        <article className="kpi"><span>Просрочено</span><strong className="num neg">{money(sumAmounts(overdueRows.map(r=>({amount:r.debt}))))}</strong><em>{overdueRows.length} рейсов требуют внимания</em></article>
+      </section>
+      <div className="chips" aria-label="Быстрые фильтры">{filters.map(([id,label,count]) => <button key={id} type="button" className="chip" aria-pressed={view===id} onClick={()=>{setView(id);setStatus('all')}}>{label} · {count}</button>)}</div>
       <div className="toolbar">
         <input
           className="search"
@@ -102,6 +124,9 @@ export function TripList({ onOpen }: { onOpen: (id: string) => void }) {
             </option>
           ))}
         </select>
+        <select aria-label="Месяц" value={period} onChange={e=>setPeriod(e.target.value)}><option value="all">Все даты</option>{periods.map(p=><option key={p} value={p}>{periodTitle(p)}</option>)}</select>
+        <select aria-label="Машина" value={vehicleFilter} onChange={e=>setVehicleFilter(e.target.value)}><option value="all">Все машины</option>{state.vehicles.map(v=><option key={v.id} value={v.id}>{v.plate}</option>)}</select>
+        <button type="button" className="btn ghost" aria-pressed={columns} onClick={()=>setColumns(v=>!v)}>{columns ? 'Компактно' : 'Все столбцы'}</button>
         {allowed && selected ? (
           <button type="button" className="btn ghost" onClick={() => beginCopy(selected.trip)}>
             Копировать
@@ -129,27 +154,14 @@ export function TripList({ onOpen }: { onOpen: (id: string) => void }) {
       ) : (
         <div className="trip-board">
           <section className="card">
+            <div className="section-head"><h2>Журнал рейсов</h2><span className="muted">{rows.length} записей</span></div>
             <div className="table-wrap">
               <table className="trip-sheet">
                 <thead>
                   <tr>
-                    <th className="pay-col" title="Красный — не оплачен, жёлтый — частично, зелёный — оплачен">
-                      <span className="sr">Оплата</span>
-                    </th>
-                    <th>Дата</th>
-                    <th>Дата оплаты</th>
-                    <th>Номер</th>
-                    <th>Маршрут</th>
-                    <th>Машина</th>
-                    <th>Водитель</th>
-                    <th className="num">Км</th>
-                    <th>Состояние</th>
-                    <th>Заказчик</th>
-                    <th className="num">Сумма</th>
-                    <th className="num">Оплачено</th>
-                    <th className="num">% оплаты</th>
-                    <th>Срок</th>
-                    <th className="num">К оплате</th>
+                    <th>Рейс / дата</th><th>Маршрут / заказчик</th><th>Машина / водитель</th>
+                    <th>Статус</th><th className="num">Ставка</th><th className="num">К оплате</th>
+                    {columns ? <><th className="num">Км</th><th className="num">Получено</th><th className="num">% оплаты</th><th>Дата оплаты</th><th>Срок</th></> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -163,42 +175,13 @@ export function TripList({ onOpen }: { onOpen: (id: string) => void }) {
                         onClick={() => setSelectedId(row.trip.id)}
                         onDoubleClick={() => onOpen(row.trip.id)}
                       >
-                        <td className="pay-col">
-                          <PayDot status={row.trip.status} rate={row.trip.rate} paid={row.paid} />
-                        </td>
-                        <td>{dateRu(row.trip.date)}</td>
-                        <td className="pay-when" title={row.paidOn ? 'Дата последнего поступления' : 'Оплат ещё нет'}>
-                          {row.paidOn ? dateRu(row.paidOn) : '—'}
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="linkish trip-no"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              onOpen(row.trip.id)
-                            }}
-                          >
-                            {row.trip.number}
-                          </button>
-                        </td>
-                        <td title={tripRouteLabel(row.trip)}>{tripRouteLabel(row.trip)}</td>
-                        <td title={row.vehicle ? `${row.vehicle.plate} · ${row.vehicle.model}` : undefined}>
-                          {row.vehicle?.plate || '—'}
-                        </td>
-                        <td>{row.driver?.name || '—'}</td>
-                        <td className="num">{tripRouteDistance(routes, ready, row.trip)}</td>
-                        <td>
-                          <Badge tone={tripTone(row.trip.status)}>{tripStatusLabel[row.trip.status]}</Badge>
-                        </td>
-                        <td>{row.trip.customer}</td>
+                        <td><button type="button" className="linkish trip-no" onClick={event=>{event.stopPropagation();onOpen(row.trip.id)}}>{row.trip.number}</button><small className="muted">{dateRu(row.trip.date)}</small></td>
+                        <td title={tripRouteLabel(row.trip)}><span className="cell-primary">{tripRouteLabel(row.trip)}</span><small className="muted">{row.trip.customer}</small></td>
+                        <td><span className="cell-primary">{row.vehicle?.plate || '—'}</span><small className="muted">{row.driver?.name || '—'}</small></td>
+                        <td><Badge tone={tripTone(row.trip.status)}>{tripStatusLabel[row.trip.status]}</Badge></td>
                         <td className="num">{money(row.trip.rate)}</td>
-                        <td className="num">{money(row.paid)}</td>
-                        <td className="num">{payPercent(row.trip.rate, row.paid)}</td>
-                        <td className={row.overdue ? 'is-overdue' : undefined}>
-                          {row.trip.payDue ? dateRu(row.trip.payDue) : '—'}
-                        </td>
-                        <td className={row.debt > 0 ? 'num is-overdue' : 'num'}>{money(row.debt)}</td>
+                        <td className={row.overdue ? 'num is-overdue' : 'num'}><PayDot status={row.trip.status} rate={row.trip.rate} paid={row.paid} /> {money(row.debt)}{row.overdue ? <small>Просрочено</small> : null}</td>
+                        {columns ? <><td className="num">{tripRouteDistance(routes,ready,row.trip)}</td><td className="num">{money(row.paid)}</td><td className="num">{payPercent(row.trip.rate,row.paid)}</td><td>{row.paidOn ? dateRu(row.paidOn) : '—'}</td><td>{row.trip.payDue ? dateRu(row.trip.payDue) : '—'}</td></> : null}
                       </tr>
                     )
                   })}
@@ -215,7 +198,6 @@ export function TripList({ onOpen }: { onOpen: (id: string) => void }) {
                   route={tripRouteLabel(selected.trip)}
                   distance={tripRouteDetail(routes, ready, selected.trip)}
                   federal={federalLabel(routes[legKey(selected.trip.from, selected.trip.to)]?.federalKm)}
-                  geometry={routes[legKey(selected.trip.from, selected.trip.to)]?.geometry ?? null}
                   cargo={selected.trip.cargo}
                   vehicle={
                     selected.vehicle ? `${selected.vehicle.model} · ${selected.vehicle.plate}` : 'Машина не указана'
@@ -269,7 +251,6 @@ function TripCard({
   route,
   distance,
   federal,
-  geometry,
   cargo,
   vehicle,
   driver,
@@ -286,7 +267,6 @@ function TripCard({
   route: string
   distance: string
   federal: string
-  geometry: { type: 'LineString'; coordinates: [number, number][] } | null
   cargo: string
   vehicle: string
   driver: string
@@ -320,8 +300,7 @@ function TripCard({
             {federal ? <small className="muted">{federal}</small> : null}
           </dd>
         </div>
-        {geometry ? <RoadMap geometry={geometry} /> : null}
-        {geometry ? <p className="road-note">Километраж по автодорогам OpenStreetMap, карта © OpenStreetMap.</p> : null}
+        {/* Подробную карту всех плеч открываем в карточке рейса. */}
         <div>
           <dt>Груз</dt>
           <dd>{cargo}</dd>
@@ -353,8 +332,9 @@ function TripCard({
           <strong className="num">{money(debt)}</strong>
         </li>
       </ul>
+      <div className="trip-pay-track" aria-label="Доля оплаченной ставки"><span style={{width: `${rate>0 ? Math.min(100, Math.max(0, paid/rate*100)):0}%`}}/></div>
       <div className="trip-actions">
-        <button type="button" className="btn small" onClick={onOpen}>
+        <button type="button" className="btn small primary" onClick={onOpen}>
           Открыть рейс
         </button>
         {onCopy ? (

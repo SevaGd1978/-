@@ -20,6 +20,11 @@ type Screen =
   | { name: 'dashboard' | 'trips' | 'expenses' | 'repair' | 'payments' | 'reports' | 'fines' | 'fleet' | 'accounts' }
   | { name: 'trip'; id: string }
 
+function NavIcon({ name }: { name: string }) {
+  const paths: Record<string, string> = { dashboard: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z', trips: 'M4 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0 M16 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0 M8 6l8 12', expenses: 'M3 6h18v13H3z M3 10h18', repair: 'M4 20l8-8 M11 7l5 5 M15 3a6 6 0 0 0 6 8l-5 5-7-7z', payments: 'M3 6h18v12H3z M3 10h18 M15 15h3', fines: 'M12 3l10 18H2z M12 9v5 M12 17v1', reports: 'M5 3h10l4 4v14H5z M8 10h8 M8 14h8 M8 18h5', fleet: 'M2 5h12v12H2z M14 9h4l4 4v4h-8 M5 17a2 2 0 1 0 4 0 M16 17a2 2 0 1 0 4 0', accounts: 'M4 4h16v16H4z M9 9h6 M9 13h6 M9 17h4' }
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name] ?? paths.dashboard} /></svg>
+}
+
 const NAV: { name: Exclude<Screen['name'], 'trip'>; label: string }[] = [
   { name: 'dashboard', label: 'Сводка' },
   { name: 'trips', label: 'Рейсы' },
@@ -108,6 +113,7 @@ export function App() {
           </div>
         </div>
         <nav className="nav" aria-label="Разделы">
+          <span className="nav-label">Рабочее пространство</span>
           {nav.map((item) => (
             <button
               key={item.name}
@@ -115,18 +121,18 @@ export function App() {
               aria-current={activeNav === item.name ? 'page' : undefined}
               onClick={() => go({ name: item.name })}
             >
-              {item.label}
+              <span className="nav-name"><NavIcon name={item.name} />{item.label}</span>
               {counts[item.name] ? <span className="count">{counts[item.name]}</span> : null}
             </button>
           ))}
           {can('users') ? (
-            <button
+            <> <span className="nav-label">Администрирование</span><button
               type="button"
               aria-current={activeNav === 'accounts' ? 'page' : undefined}
               onClick={() => go({ name: 'accounts' })}
             >
-              Учётные записи
-            </button>
+              <span className="nav-name"><NavIcon name="accounts" />Учётные записи</span>
+            </button></>
           ) : null}
         </nav>
         <div className="side-foot">
@@ -136,9 +142,7 @@ export function App() {
           </p>
           <p>Общая база на сервере. Записи видны всем, кто вошёл.</p>
           {can('reset') ? (
-            <button type="button" className="side-reset" onClick={() => setResetting(true)}>
-              Вернуть демо-данные
-            </button>
+            <details><summary>Служебные действия</summary><button type="button" className="side-reset" onClick={() => setResetting(true)}>Вернуть демо-данные</button></details>
           ) : null}
           <button type="button" className="side-reset" onClick={() => void logout()}>
             Выйти
@@ -150,6 +154,7 @@ export function App() {
       ) : null}
       <main className="main">
         <div className="content" data-page={screen.name}>
+          <div className="workspace-bar"><span>Рабочее пространство / <strong>{screen.name === 'trip' ? `Рейсы / ${heading}` : heading}</strong></span><span className={offline ? 'net-status offline' : 'net-status'}>{offline ? 'Нет связи' : ready ? 'База подключена' : 'Подключение…'}</span></div>
           <header className="top">
             <div className="top-title">
               <button type="button" className="menu-btn" onClick={() => setMenuOpen(true)}>
@@ -190,7 +195,7 @@ export function App() {
           {ready && screen.name === 'payments' ? <PaymentsPage onOpenTrip={(id) => go({ name: 'trip', id })} /> : null}
           {ready && screen.name === 'fines' ? <FinesPage /> : null}
           {ready && screen.name === 'reports' ? <ReportsPage /> : null}
-          {ready && screen.name === 'fleet' ? <FleetPage /> : null}
+          {ready && screen.name === 'fleet' ? <FleetPage onOpenTrip={id=>go({name:'trip',id})}/> : null}
           {ready && screen.name === 'accounts' ? <AccountsPage /> : null}
         </div>
       </main>

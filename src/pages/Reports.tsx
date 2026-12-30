@@ -84,12 +84,12 @@ export function ReportsPage() {
   }
 
   return (
-    <div className="stack">
+    <div className="reports-layout">
       <section className="card">
         <div className="section-head">
-          <h2>Новый отчёт</h2>
+          <h2>Настроить отчёт</h2>
         </div>
-        <div className="chips">
+        <div className="report-options">
           {reportCatalog.map((item) => (
             <button
               key={item.kind}
@@ -98,7 +98,7 @@ export function ReportsPage() {
               aria-pressed={kind === item.kind}
               onClick={() => setKind(item.kind)}
             >
-              {item.label}
+              <strong>{item.label}</strong><small>{item.text}</small>
             </button>
           ))}
         </div>
@@ -145,6 +145,7 @@ export function ReportsPage() {
         <FormError text={error} />
       </section>
 
+      <div className="report-preview">
       {reports.length > 1 ? (
         <div className="chips">
           {reports.map((report) => (
@@ -162,7 +163,7 @@ export function ReportsPage() {
       ) : null}
 
       {!active ? (
-        <Empty title="Отчёт ещё не сформирован" text="Выберите вид и период, затем нажмите «Сформировать отчёт»." />
+        <section className="card"><div className="section-head"><h2>Предварительный просмотр</h2></div><Empty title="Отчёт ещё не сформирован" text="Выберите вид и период, затем нажмите «Сформировать отчёт»." /></section>
       ) : (
         <section className="card">
           <div className="section-head">
@@ -241,6 +242,7 @@ export function ReportsPage() {
           ))}
         </section>
       )}
+      </div>
     </div>
   )
 }

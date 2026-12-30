@@ -36,23 +36,35 @@ function driverNow(current: Trip | null, plate: string | undefined, last: Trip |
   return 'Свободен'
 }
 
-export function FleetPage() {
+export function FleetPage({onOpenTrip}: {onOpenTrip:(id:string)=>void}) {
   const { state, saveVehicle, deleteVehicle, saveDriver, deleteDriver } = useData()
   const { can } = useAuth()
   const allowed = can('fleet')
   const [vehicleEditor, setVehicleEditor] = useState<Vehicle | 'new' | null>(null)
   const [driverEditor, setDriverEditor] = useState<Driver | 'new' | null>(null)
   const [confirm, setConfirm] = useState<{ text: string; run: () => void } | null>(null)
+  const [tab,setTab]=useState<'vehicles'|'drivers'>('vehicles')
+  const [query,setQuery]=useState('')
+  const [selectedId,setSelectedId]=useState<string|null>(null)
   const [status, setStatus] = useState<VehicleStatus | 'all'>('all')
   const vehicles = useMemo(() => {
     return state.vehicles
       .map((vehicle) => ({ vehicle, duty: vehicleDuty(vehicle.status, state.trips, vehicle.id) }))
       .filter((row) => status === 'all' || row.duty === status)
-  }, [state.vehicles, state.trips, status])
+      .filter(({vehicle})=>`${vehicle.plate} ${vehicle.model} ${vehicle.kind}`.toLowerCase().includes(query.trim().toLowerCase()))
+  }, [state.vehicles, state.trips, status, query])
+  const allVehicles=state.vehicles.map(vehicle=>({vehicle,duty:vehicleDuty(vehicle.status,state.trips,vehicle.id)}))
+  const picked=vehicles.find(r=>r.vehicle.id===selectedId)??vehicles[0]
+  const pickedTrips=state.trips.filter(t=>t.vehicleId===picked?.vehicle.id)
+  const pickedTrip=activeTrip(pickedTrips)
+  const pickedDriver=state.drivers.find(d=>d.id===pickedTrip?.driverId)
+  const pickedRepair=openRepair(state.repairs.filter(j=>j.vehicleId===picked?.vehicle.id))
 
   return (
     <div className="stack">
-      <section className="card">
+      <section className="kpi-grid"><article className="kpi"><span>Всего машин</span><strong className="num">{allVehicles.length}</strong><em>В справочнике</em></article><article className="kpi"><span>В рейсе</span><strong className="num">{allVehicles.filter(r=>r.duty==='on_trip').length}</strong><em>Активные маршруты</em></article><article className="kpi"><span>Свободны</span><strong className="num pos">{allVehicles.filter(r=>r.duty==='available').length}</strong><em>Готовы к назначению</em></article><article className="kpi"><span>На погрузке / ремонт</span><strong className="num">{allVehicles.filter(r=>r.duty==='loading'||r.duty==='repair').length}</strong><em>{allVehicles.filter(r=>r.duty==='downtime').length} простаивают</em></article></section>
+      <div className="toolbar"><div className="chips"><button type="button" className="chip" aria-pressed={tab==='vehicles'} onClick={()=>{setTab('vehicles');setQuery('')}}>Машины · {state.vehicles.length}</button><button type="button" className="chip" aria-pressed={tab==='drivers'} onClick={()=>{setTab('drivers');setQuery('')}}>Водители · {state.drivers.length}</button></div><input className="search" aria-label="Поиск в парке" placeholder="Номер, модель или водитель" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+      {tab==='vehicles'?<div className="two-col-board"><section className="card">
         <div className="section-head">
           <h2>Машины</h2>
           <div className="fleet-tools">
@@ -84,8 +96,6 @@ export function FleetPage() {
               <thead>
                 <tr>
                   <th>Номер</th>
-                  <th>Тип</th>
-                  <th>Модель</th>
                   <th>Статус</th>
                   <th>Сейчас</th>
                   {allowed ? <th className="fleet-action"><span className="sr">Действие</span></th> : null}
@@ -98,12 +108,10 @@ export function FleetPage() {
                   const driver = state.drivers.find((item) => item.id === current?.driverId)
                   const repair = openRepair(state.repairs.filter((job) => job.vehicleId === vehicle.id))
                   return (
-                    <tr key={vehicle.id}>
+                    <tr key={vehicle.id} className="selectable-row" aria-selected={picked?.vehicle.id===vehicle.id} onClick={()=>setSelectedId(vehicle.id)}>
                       <td>
-                        <strong>{vehicle.plate}</strong>
+                        <button className="linkish" type="button" onClick={()=>setSelectedId(vehicle.id)}>{vehicle.plate}</button><small className="muted">{vehicle.model} · {vehicle.kind}</small>
                       </td>
-                      <td>{vehicle.kind}</td>
-                      <td>{vehicle.model}</td>
                       <td>
                         <Badge tone={vehicleTone(duty)}>{vehicleStatusLabel[duty]}</Badge>
                         {duty !== vehicle.status ? (
@@ -125,8 +133,8 @@ export function FleetPage() {
             </table>
           </div>
         )}
-      </section>
-      <section className="card">
+      </section><aside className="card detail-pane"><div className="section-head"><h2>Карточка автомобиля</h2></div>{picked?<><Badge tone={vehicleTone(picked.duty)}>{vehicleStatusLabel[picked.duty]}</Badge><h2>{picked.vehicle.plate}</h2><p className="muted">{picked.vehicle.model} · {picked.vehicle.kind}</p><dl className="trip-facts"><div><dt>Водитель</dt><dd>{pickedDriver?.name??'Не назначен'}</dd></div><div><dt>Текущая работа</dt><dd>{vehicleNow(pickedTrip,pickedDriver?.name,pickedRepair?.description,picked.duty,latestFinishedTrip(pickedTrips))}</dd></div><div><dt>Ремзона</dt><dd>{pickedRepair?.description??'Нет открытых заявок'}</dd></div></dl>{pickedTrip?<button className="btn primary" type="button" onClick={()=>onOpenTrip(pickedTrip.id)}>Открыть рейс</button>:null}{allowed?<button className="btn ghost" type="button" onClick={()=>setVehicleEditor(picked.vehicle)}>Изменить машину</button>:null}</>:<Empty title="Выберите машину"/>}</aside></div>:null}
+      {tab==='drivers'?<section className="card">
         <div className="section-head">
           <h2>Водители</h2>
           {allowed ? (
@@ -149,7 +157,7 @@ export function FleetPage() {
                 </tr>
               </thead>
               <tbody>
-                {state.drivers.map((driver) => {
+                {state.drivers.filter(d=>`${d.name} ${d.phone}`.toLowerCase().includes(query.trim().toLowerCase())).map((driver) => {
                   const trips = state.trips.filter((trip) => trip.driverId === driver.id)
                   const current = activeTrip(trips)
                   const vehicle = state.vehicles.find((item) => item.id === current?.vehicleId)
@@ -174,7 +182,7 @@ export function FleetPage() {
             </table>
           </div>
         )}
-      </section>
+      </section>:null}
 
       {vehicleEditor ? (
         <Drawer title={vehicleEditor === 'new' ? 'Новая машина' : 'Машина'} onClose={() => setVehicleEditor(null)}>

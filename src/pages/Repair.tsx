@@ -11,7 +11,9 @@ export function RepairPage() {
   const { state, saveRepair, deleteRepair } = useData()
   const { can } = useAuth()
   const allowed = can('repairs')
-  const [period, setPeriod] = useState(currentPeriod())
+  const [period, setPeriod] = useState('all')
+  const [board, setBoard] = useState(true)
+  const [query, setQuery] = useState('')
   const [vehicleId, setVehicleId] = useState('all')
   const [status, setStatus] = useState<RepairStatus | 'all'>('all')
   const [editor, setEditor] = useState<RepairJob | 'new' | null>(null)
@@ -27,6 +29,7 @@ export function RepairPage() {
     .filter((job) => inPeriod(job.date, period))
     .filter((job) => (vehicleId === 'all' ? true : vehicleId === 'none' ? job.vehicleId === '' : job.vehicleId === vehicleId))
     .filter((job) => (status === 'all' ? true : job.status === status))
+    .filter(job=>`${job.description} ${state.vehicles.find(v=>v.id===job.vehicleId)?.plate??''}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => b.date.localeCompare(a.date))
   const total = sumAmounts(rows.map((job) => ({ amount: repairCost(job) })))
   const openJobs = state.repairs.filter((job) => job.status !== 'done').length
@@ -44,8 +47,12 @@ export function RepairPage() {
           <strong className="num">{money(total)}</strong>
           <em>Запчасти плюс работа</em>
         </article>
+        <article className="kpi"><span>В работе</span><strong className="num">{rows.filter(job=>job.status==='in_progress').length}</strong><em>В выбранном периоде</em></article>
+        <article className="kpi"><span>Готово</span><strong className="num pos">{rows.filter(job=>job.status==='done').length}</strong><em>Завершённые работы</em></article>
       </section>
       <div className="toolbar">
+        <input className="search" aria-label="Поиск заявок" placeholder="Машина или работа" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <button type="button" className="btn ghost" onClick={()=>setBoard(v=>!v)}>{board?'Вид: список':'Вид: доска'}</button>
         <select aria-label="Период" value={period} onChange={(event) => setPeriod(event.target.value)}>
           <option value="all">Всё время</option>
           {periods.map((item) => (
@@ -81,7 +88,12 @@ export function RepairPage() {
         <p className="hint">Просмотр. Менять ремзону может тот, у кого есть это право.</p>
       )}
       <section className="card">
-        {rows.length === 0 ? (
+        <div className="section-head"><h2>{board?'Доска ремонтов':'Журнал ремонта'}</h2><span className="muted">{rows.length} заявок</span></div>
+        {board ? <div className="repair-board">{(['queued','in_progress','done'] as const).map(col=>{
+          const jobs=rows.filter(job=>job.status===col)
+          return <section className="repair-column" key={col}><div className="repair-column-head"><Badge tone={repairTone(col)}>{repairStatusLabel[col]}</Badge><strong>{jobs.length}</strong></div>
+          {jobs.length===0 ? <Empty title="Нет заявок"/> : jobs.map(job=>{const vehicle=state.vehicles.find(v=>v.id===job.vehicleId);return <article className="repair-ticket" key={job.id}><small className="muted">{repairKindLabel[job.kind]}</small><h3>{vehicle?.plate??'Без машины'}</h3><p>{job.description}</p><p className="muted">{dateRu(job.date)} · Запчасти {money(job.partsCost)} · Работа {money(job.laborCost)}</p><div className="repair-ticket-footer"><strong className="num">{money(repairCost(job))}</strong>{allowed?<button className="text-btn" type="button" onClick={()=>setEditor(job)}>Открыть ›</button>:null}</div></article>})}
+          {allowed && col==='queued' ? <button className="btn ghost" type="button" onClick={()=>setEditor('new')}>+ Новая заявка</button>:null}</section>})}</div> : rows.length === 0 ? (
           <Empty title="Заявок нет" text="Ремонт, ТО и шины ведутся по машине. Запчасти можно записать без машины." />
         ) : (
           <div className="table-wrap">

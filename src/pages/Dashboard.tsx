@@ -15,6 +15,7 @@ import {
   tripsAwaitingPayment,
 } from '../format'
 import { useData } from '../store'
+import { vehicleDuty } from '../fleetStatus'
 import { tripRouteLabel } from '../tripRoute.ts'
 import { Badge, Empty } from '../ui'
 
@@ -47,6 +48,18 @@ export function Dashboard({ onOpenTrip }: { onOpenTrip: (id: string) => void }) 
   )
   const received = sumAmounts(state.payments.filter((payment) => inPeriod(payment.date, period)))
   const result = received - tripSpend - workshop
+  const overdueRows = rows.filter(r => r.overdue).sort((a,b)=>a.trip.payDue.localeCompare(b.trip.payDue))
+  const overdueTotal = sumAmounts(overdueRows.map(r=>({amount:r.debt})))
+  const fleet = state.vehicles.map(vehicle=>vehicleDuty(vehicle.status,state.trips,vehicle.id))
+  const fleetGroups = [{id:'on_trip',label:'В рейсе',color:'var(--info)'},{id:'loading',label:'На погрузке',color:'var(--warn)'},{id:'available',label:'Свободны',color:'var(--good)'},{id:'repair',label:'В ремонте',color:'var(--bad)'},{id:'downtime',label:'Простой',color:'var(--muted)'}] as const
+  const activityChart=useMemo(()=>{
+    const dates=[...state.payments.map(p=>p.date),...state.expenses.map(e=>e.date),...state.repairs.map(j=>j.date)]
+    const monthKeys=[...new Set(dates.map(d=>d.slice(0,7)))].sort().slice(-12)
+    const weeks=[{label:'1–7',min:1,max:7},{label:'8–14',min:8,max:14},{label:'15–21',min:15,max:21},{label:'22–31',min:22,max:31}]
+    const make=(label:string,match:(d:string)=>boolean)=>({label,received:sumAmounts(state.payments.filter(p=>match(p.date))),spent:sumExpenses(state.expenses.filter(e=>match(e.date)))+sumAmounts(state.repairs.filter(j=>match(j.date)).map(j=>({amount:repairCost(j)})))})
+    return period==='all'?monthKeys.map(m=>make(m,d=>d.startsWith(m))):weeks.map(w=>make(w.label,d=>d.startsWith(period)&&Number(d.slice(8,10))>=w.min&&Number(d.slice(8,10))<=w.max))
+  },[state,period])
+  const chartMax=Math.max(1,...activityChart.flatMap(row=>[row.received,row.spent]))
 
   const active = rows
     .filter((row) => row.trip.status === 'planned' || row.trip.status === 'loading' || row.trip.status === 'in_transit')
@@ -102,37 +115,16 @@ export function Dashboard({ onOpenTrip }: { onOpenTrip: (id: string) => void }) 
       </div>
 
       <section className="kpi-grid">
-        <article className="kpi kpi-accent">
-          <span>Долг сейчас</span>
-          <strong className="num">{money(debtNow)}</strong>
-          <em>{debtTrips === 0 ? 'Все рейсы оплачены' : tripsAwaitingPayment(debtTrips)}</em>
-        </article>
-        <article className="kpi">
-          <span>Сейчас на линии</span>
-          <strong className="num">{onRoad}</strong>
-          <em>Погрузка и рейсы в пути</em>
-        </article>
-        <article className="kpi">
-          <span>Получено</span>
-          <strong className="num">{money(received)}</strong>
-          <em>Оплаты за рейсы</em>
-        </article>
-        <article className="kpi">
-          <span>Расходы</span>
-          <strong className="num">{money(tripSpend)}</strong>
-          <em>Топливо, Платон и дороги отдельно, без машины</em>
-        </article>
-        <article className="kpi">
-          <span>Ремзона</span>
-          <strong className="num">{money(workshop)}</strong>
-          <em>Запчасти и работа</em>
-        </article>
-        <article className="kpi">
-          <span>Результат</span>
-          <strong className={result < 0 ? 'num neg' : 'num pos'}>{money(result)}</strong>
-          <em>Получено минус расходы и ремзона</em>
-        </article>
+        <article className="kpi"><span>Получено за период</span><strong className="num pos">{money(received)}</strong><em>Оплаты за рейсы</em></article>
+        <article className="kpi"><span>Расходы за период</span><strong className="num">{money(tripSpend+workshop)}</strong><em>Расходы {money(tripSpend)} · ремзона {money(workshop)}</em></article>
+        <article className="kpi"><span>Денежный результат</span><strong className={result<0?'num neg':'num pos'}>{money(result)}</strong><em>Поступления минус расходы</em></article>
+        <article className="kpi"><span>Долг заказчиков сейчас</span><strong className="num">{money(debtNow)}</strong><em>{debtTrips===0?'Все рейсы оплачены':tripsAwaitingPayment(debtTrips)}{overdueTotal>0?` · просрочено ${money(overdueTotal)}`:''}</em></article>
       </section>
+      <div className="dash-grid">
+        <section className="card"><div className="section-head"><h2>Динамика денег</h2><span className="muted">{period==='all'?'Последние 12 месяцев с данными':'По неделям месяца'}</span></div><div className="chart-legend"><span><i className="chart-dot income"/>Поступления</span><span><i className="chart-dot spend"/>Расходы и ремзона</span></div>{activityChart.length?<div className="cash-chart" role="img" aria-label="Поступления и расходы по периодам">{activityChart.map(group=><div className="chart-group" key={group.label}><div className="chart-bars"><div className="chart-bar income" style={{height:`${group.received/chartMax*100}%`}} title={money(group.received)} aria-label={`Получено ${money(group.received)}`}/><div className="chart-bar spend" style={{height:`${group.spent/chartMax*100}%`}} title={money(group.spent)} aria-label={`Расходы ${money(group.spent)}`}/></div><small>{group.label}</small></div>)}</div>:<Empty title="Нет данных о поступлениях и расходах"/>}</section>
+        <section className="card"><div className="section-head"><h2>Требуют внимания</h2><span className="muted">{overdueRows.length} просрочено</span></div>{overdueRows.length?overdueRows.slice(0,5).map(row=><button type="button" className="mini attention-row" key={row.trip.id} onClick={()=>onOpenTrip(row.trip.id)}><div className="card-top"><strong>{row.trip.number} · {row.trip.customer}</strong><strong className="num neg">{money(row.debt)}</strong></div><small className="muted">Срок {dateRu(row.trip.payDue)} · {tripRouteLabel(row.trip)}</small><Badge tone="bad">Просрочено</Badge></button>):<Empty title="Просроченных оплат нет"/>}<p className="muted">В пути или на погрузке: {onRoad}</p></section>
+      </div>
+      <div className="dash-grid"><section className="card"><div className="section-head"><h2>Загрузка парка</h2><span className="muted">{fleet.length} машин</span></div>{fleet.length?<><div className="fleet-meter">{fleetGroups.map(g=>{const n=fleet.filter(s=>s===g.id).length;return n?<span key={g.id} style={{width:`${n/fleet.length*100}%`,background:g.color}} title={`${g.label}: ${n}`}/>:null})}</div><div className="fleet-legend">{fleetGroups.map(g=><div key={g.id}><i style={{background:g.color}}/>{g.label}<strong>{fleet.filter(s=>s===g.id).length}</strong></div>)}</div></>:<Empty title="Автопарк пуст"/>}</section><section className="card"><div className="section-head"><h2>Кто должен</h2><span className="muted">{customers.length} заказчиков</span></div>{customers.length?customers.map(([customer,amount])=><div key={customer} className="bar-row"><span>{customer}</span><div className="bar-track"><div className="bar-fill" style={{width:`${amount/Math.max(1,customers[0][1])*100}%`}}/></div><strong className="num">{money(amount)}</strong></div>):<Empty title="Долгов нет"/>}</section></div>
 
       <div className="dash-grid">
         <section className="card">
@@ -161,22 +153,6 @@ export function Dashboard({ onOpenTrip }: { onOpenTrip: (id: string) => void }) 
         </section>
 
         <div className="stack">
-          <section className="card">
-            <div className="section-head">
-              <h2>Кто должен</h2>
-            </div>
-            {customers.length === 0 ? (
-              <Empty title="Долгов нет" />
-            ) : (
-              customers.map(([customer, amount]) => (
-                <div key={customer} className="bar-row">
-                  <span>{customer}</span>
-                  <strong className="num">{money(amount)}</strong>
-                </div>
-              ))
-            )}
-          </section>
-
           <section className="card">
             <div className="section-head">
               <h2>Расходы</h2>
