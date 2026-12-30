@@ -1,3 +1,4 @@
+import { expenseLabel, isCustomExpenseCategory } from './expenseCatalog'
 import { useState, type FormEvent } from 'react'
 import { copiedTrip, debtOf, nextTripNumber, parseMoney, parseOdometer, parseWeight, round2, sumAmounts } from './calc'
 import {
@@ -485,6 +486,8 @@ export function SharedExpenseForm({
   onSubmit: (expense: TripExpense) => void
   onCancel: () => void
 }) {
+  const {state}=useData()
+  const [comment,setComment]=useState(initial?.comment??'')
   const [date, setDate] = useState(initial?.date ?? todayIso())
   const [picked, setPicked] = useState<TripExpense['category']>(
     initial && categories.includes(initial.category) ? initial.category : category,
@@ -512,17 +515,18 @@ export function SharedExpenseForm({
     onSubmit({
       id: initial?.id ?? uid('e'),
       vehicleId: '',
-      tripId: initial?.tripId ?? '',
+      tripId: isCustomExpenseCategory(picked) ? '' : initial?.tripId ?? '',
       date,
       category: picked,
       amount: parsed,
       vat: manual,
-      comment: initial?.comment ?? '',
+      comment: comment.trim(),
     })
   }
 
   return (
     <form className="form-grid" onSubmit={submit}>
+      {isCustomExpenseCategory(picked)?<p className="hint wide">Общий расход: без машины и без рейса.</p>:null}
       <Field label="Дата">
         <input type="date" value={date} onChange={(event) => setDate(event.target.value)} required autoFocus />
       </Field>
@@ -530,7 +534,7 @@ export function SharedExpenseForm({
         <select value={picked} onChange={(event) => setPicked(event.target.value as TripExpense['category'])}>
           {categories.map((item) => (
             <option key={item} value={item}>
-              {expenseCategoryLabel[item]}
+              {expenseLabel(item,state.customExpenseCategories)}
             </option>
           ))}
         </select>
@@ -550,6 +554,7 @@ export function SharedExpenseForm({
         />
       </Field>
       <p className="hint wide">{expenseEntryHint(picked, parseMoney(amount), vat.trim() === '' ? null : parseMoney(vat))}</p>
+      <Field label="Комментарий" wide><input value={comment} onChange={event=>setComment(event.target.value)} placeholder="Назначение расхода или документ" maxLength={500}/></Field>
       <div className="wide">
         <FormError text={error} />
         <FormFooter onCancel={onCancel} />

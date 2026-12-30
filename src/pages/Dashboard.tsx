@@ -1,10 +1,9 @@
+import { allExpenseCategories, expenseLabel } from '../expenseCatalog'
 import { useMemo, useState } from 'react'
 import { debtOf, inPeriod, isOverdue, repairCost, sumAmounts, sumExpenses, VAT_PERCENT } from '../calc'
 import {
   currentPeriod,
   dateRu,
-  expenseCategories,
-  expenseCategoryLabel,
   money,
   periodTitle,
   repairKinds,
@@ -72,7 +71,7 @@ export function Dashboard({ onOpenTrip }: { onOpenTrip: (id: string) => void }) 
   }
   const customers = [...byCustomer.entries()].sort((a, b) => b[1] - a[1])
 
-  const byCategory = expenseCategories
+  const byCategory = allExpenseCategories(state.customExpenseCategories)
     .map((category) => ({
       category,
       amount: sumExpenses(
@@ -163,7 +162,7 @@ export function Dashboard({ onOpenTrip }: { onOpenTrip: (id: string) => void }) 
             ) : (
               byCategory.map((row) => (
                 <div key={row.category} className="bar-row">
-                  <span>{expenseCategoryLabel[row.category]}</span>
+                  <span>{expenseLabel(row.category,state.customExpenseCategories)}</span>
                   <div className="bar-track">
                     <div className="bar-fill" style={{ width: `${(row.amount / categoryMax) * 100}%` }} />
                   </div>

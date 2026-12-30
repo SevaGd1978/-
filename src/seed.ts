@@ -241,6 +241,7 @@ export function createSeed(): State {
       },
     ],
     customers: [],
+    customExpenseCategories: [],
     payments: [
       {
         id: 'p1',

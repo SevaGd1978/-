@@ -1,9 +1,8 @@
+import { allExpenseCategories, expenseLabel } from '../expenseCatalog'
 import { debtOf, expenseVat, expenseWithVat, inRange, isOverdue, repairCost, round2, sumAmounts, sumExpenses } from '../calc'
 import { formatOdometer, tripOdometerKm, tripRouteLabel } from '../tripRoute.ts'
 import {
   dateRu,
-  expenseCategories,
-  expenseCategoryLabel,
   payMethodLabel,
   payMethods,
   repairKindLabel,
@@ -284,9 +283,9 @@ function summarySections(state: State, from: string, to: string): ReportSection[
   const workshop = sumAmounts(repairs.map((job) => ({ amount: repairCost(job) })))
   const debt = round2(trips.reduce((sum, trip) => sum + tripEconomics(state, trip).debt, 0))
 
-  const byCategory = expenseCategories
+  const byCategory = allExpenseCategories(state.customExpenseCategories)
     .map((category) => ({
-      label: expenseCategoryLabel[category],
+      label: expenseLabel(category,state.customExpenseCategories),
       amount: sumExpenses(expenses.filter((expense) => expense.category === category)),
     }))
     .filter((row) => row.amount > 0)
@@ -437,7 +436,7 @@ function expenseSection(state: State, from: string, to: string): ReportSection {
     .map((expense) => [
       dateRu(expense.date),
       vehicleLabel(state, expense.vehicleId),
-      expenseCategoryLabel[expense.category],
+      expenseLabel(expense.category,state.customExpenseCategories),
       expense.comment || '—',
       expense.amount,
       expenseVat(expense.category, expense.amount, expense.vat),
@@ -547,9 +546,9 @@ function expenseBreakdowns(state: State, from: string, to: string): ReportSectio
     column('Строк', 'right', 12, 'number'),
     column('Сумма', 'right', 16, 'money'),
   ]
-  const categoryRows = expenseCategories.map((category) => {
+  const categoryRows = allExpenseCategories(state.customExpenseCategories).map((category) => {
     const matched = expenses.filter((expense) => expense.category === category)
-    return [expenseCategoryLabel[category], matched.length, sumExpenses(matched)]
+    return [expenseLabel(category,state.customExpenseCategories), matched.length, sumExpenses(matched)]
   })
 
   const byVehicle = new Map<string, typeof expenses>()

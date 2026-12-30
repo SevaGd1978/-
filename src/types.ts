@@ -3,7 +3,11 @@ export type TripStatus = 'planned' | 'loading' | 'in_transit' | 'delivered' | 'c
 /** Прямой рейс или круг с одной или двумя парами «загрузка → выгрузка». */
 export type TripRouteKind = 'direct' | 'round1' | 'round2'
 
-export type ExpenseCategory = 'fuel' | 'toll' | 'platon' | 'workshop' | 'driver' | 'salary' | 'loading' | 'parking' | 'other'
+export type BuiltinExpenseCategory = 'fuel' | 'toll' | 'platon' | 'workshop' | 'driver' | 'salary' | 'loading' | 'parking' | 'other'
+
+export type CustomExpenseCategoryId = `custom_${string}`
+export type ExpenseCategory = BuiltinExpenseCategory | CustomExpenseCategoryId
+export interface CustomExpenseCategory { id: CustomExpenseCategoryId; name: string }
 
 export type RepairKind = 'maintenance' | 'repair' | 'tires' | 'parts' | 'body'
 
@@ -107,4 +111,5 @@ export interface State {
   repairs: RepairJob[]
   payments: Payment[]
   customers: string[]
+  customExpenseCategories: CustomExpenseCategory[]
 }

@@ -96,4 +96,11 @@ const pdf = await renderPdf(trips.report, fonts)
 assert.equal(String.fromCharCode(...pdf.slice(0, 5)), '%PDF-')
 assert.ok(pdf.byteLength > 20_000)
 
+const customId='custom_0123456789abcdef0123456789abcdef' as const
+const withCustom={...state,customExpenseCategories:[{id:customId,name:'Аренда офиса'}],expenses:[...state.expenses,{id:'custom_report',vehicleId:'',tripId:'',date:'2026-10-15',category:customId,amount:1500,vat:0,comment:'Общий расход'}]}
+const customReport=buildReport(withCustom,{kind:'expenses',...october},now)
+assert.ok(customReport.sections.some(section=>section.rows.some(row=>row.includes('Аренда офиса')&&row.includes(1500))))
+const customSummary=buildReport(withCustom,{kind:'summary',...october},now)
+assert.equal(customSummary.sections[0].rows[1][1],101736+1500)
+assert.ok(customSummary.sections.some(section=>section.rows.some(row=>row.includes('Аренда офиса'))))
 console.log('reports ok')

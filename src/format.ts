@@ -1,5 +1,6 @@
 import { expenseWithVat, VAT_PERCENT } from './calc'
-import type { ExpenseCategory, ParkStatus, PayMethod, RepairKind, RepairStatus, TripStatus, VehicleStatus } from './types'
+import { builtinExpenseLabels, isCustomExpenseCategory } from './expenseCatalog'
+import type { BuiltinExpenseCategory, ExpenseCategory, ParkStatus, PayMethod, RepairKind, RepairStatus, TripStatus, VehicleStatus } from './types'
 
 export const tripStatusLabel: Record<TripStatus, string> = {
   planned: 'Запланирован',
@@ -10,17 +11,7 @@ export const tripStatusLabel: Record<TripStatus, string> = {
   cancelled: 'Отменён',
 }
 
-export const expenseCategoryLabel: Record<ExpenseCategory, string> = {
-  fuel: 'Топливо',
-  toll: 'Платные дороги',
-  platon: 'Платон',
-  workshop: 'Ремзона',
-  driver: 'Суточные водителя',
-  salary: 'Зарплата',
-  loading: 'Погрузка и разгрузка',
-  parking: 'Стоянка',
-  other: 'Прочее',
-}
+export const expenseCategoryLabel = builtinExpenseLabels
 
 export const sharedExpenseCategories = ['fuel', 'platon', 'workshop', 'toll'] as const
 export const generalExpenseCategories = ['driver', 'salary', 'loading', 'parking', 'other'] as const
@@ -29,14 +20,14 @@ export type SharedExpenseCategory = (typeof sharedExpenseCategories)[number]
 export type GeneralExpenseCategory = (typeof generalExpenseCategories)[number]
 
 export function expenseSkipsVehicle(category: string) {
-  return (sharedExpenseCategories as readonly string[]).includes(category)
+  return isCustomExpenseCategory(category) || (sharedExpenseCategories as readonly string[]).includes(category)
 }
 
 export function expenseAllowsEmptyVehicle(category: string) {
   return expenseSkipsVehicle(category) || (generalExpenseCategories as readonly string[]).includes(category)
 }
 
-export const vehicleExpenseCategories = (Object.keys(expenseCategoryLabel) as ExpenseCategory[]).filter(
+export const vehicleExpenseCategories = (Object.keys(expenseCategoryLabel) as BuiltinExpenseCategory[]).filter(
   (category) => !expenseSkipsVehicle(category),
 )
 

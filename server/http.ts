@@ -17,6 +17,7 @@ import {
 } from './accounts.ts'
 import {
   checkpointDatabase,
+  createExpenseCategory,
   deleteDriver,
   deleteExpense,
   deletePayment,
@@ -153,6 +154,12 @@ async function handleApi(db: DatabaseSync, req: IncomingMessage, res: ServerResp
       const answer = await checkGibddFines(parsed)
       sendJson(res, answer.ok ? 200 : 422, answer)
       return
+    }
+    if (method === 'POST' && pathname === '/api/expense-categories') {
+      if (!actor.rights.includes('users')) return forbid(res)
+      const body=await readJson(req)
+      const name=body && typeof body==='object' ? (body as {name?:unknown}).name : null
+      return sendResult(res,createExpenseCategory(db,name))
     }
     if (method === 'GET' && pathname === '/api/state') {
       sendJson(res, 200, readResult(db))

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createSeed } from '../src/seed.ts'
-import { deleteTrip, deleteVehicle, openDatabase, resetDemo, saveExpense, saveTrip } from './db.ts'
+import { deleteTrip, deleteVehicle, openDatabase, readResult, resetDemo, saveExpense, saveTrip } from './db.ts'
 import { handleRequest } from './http.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'putevoy-db-'))
@@ -111,6 +111,40 @@ try {
   const snapshot = (await listed.json()) as { state: { trips: { id: string }[] } }
   assert.equal(listed.status, 200)
   assert.equal(snapshot.state.trips.some((item) => item.id === 't1'), true)
+
+  // Categories are managed by administrators, and custom expenses never acquire vehicle/trip links.
+  const noCategoryAuth = await fetch(`${base}/api/expense-categories`, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({name:'Аренда офиса'})})
+  assert.equal(noCategoryAuth.status,401)
+  const customResponse = await fetch(`${base}/api/expense-categories`, {method:'POST',headers:auth,body:JSON.stringify({name:'  Аренда   офиса  '})})
+  assert.equal(customResponse.status,200)
+  const customBody=await customResponse.json() as {state:{customExpenseCategories:{id:string;name:string}[]}}
+  const custom=customBody.state.customExpenseCategories.find(item=>item.name==='Аренда офиса')
+  assert.ok(custom)
+  const duplicate=await fetch(`${base}/api/expense-categories`,{method:'POST',headers:auth,body:JSON.stringify({name:'аренда офиса'})})
+  assert.equal(duplicate.status,409)
+  const builtinDuplicate=await fetch(`${base}/api/expense-categories`,{method:'POST',headers:auth,body:JSON.stringify({name:'Топливо'})})
+  assert.equal(builtinDuplicate.status,409)
+  const worker=await fetch(`${base}/api/users`, {method:'POST',headers:auth,body:JSON.stringify({name:'Диспетчер',username:'operator',password:'password2',rights:['expenses']})})
+  assert.equal(worker.status,200)
+  const loginWorker=await fetch(`${base}/api/login`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:'operator',password:'password2'})})
+  assert.equal(loginWorker.status,200)
+  const workerCookie=loginWorker.headers.getSetCookie()[0]?.split(';')[0]
+  assert.ok(workerCookie)
+  const workerAuth={cookie:workerCookie,'content-type':'application/json'}
+  const denied=await fetch(`${base}/api/expense-categories`,{method:'POST',headers:workerAuth,body:JSON.stringify({name:'Новая категория'})})
+  assert.equal(denied.status,403)
+  const customExpense={id:'custom_test_expense',tripId:'t1',vehicleId:'v1',date:'2026-10-12',category:custom.id,amount:1500,vat:0,comment:'Аренда'}
+  const savedGeneral=await fetch(`${base}/api/expenses`,{method:'POST',headers:workerAuth,body:JSON.stringify(customExpense)})
+  assert.equal(savedGeneral.status,200)
+  const savedBody=await savedGeneral.json() as {state:{expenses:{id:string;vehicleId:string;tripId:string;category:string}[]}}
+  const general=savedBody.state.expenses.find(item=>item.id===customExpense.id)
+  assert.deepEqual({vehicleId:general?.vehicleId,tripId:general?.tripId,category:general?.category},{vehicleId:'',tripId:'',category:custom.id})
+  const unknown=await fetch(`${base}/api/expenses`,{method:'POST',headers:workerAuth,body:JSON.stringify({...customExpense,id:'unknown_custom',category:'custom_00000000000000000000000000000000'})})
+  assert.equal(unknown.status,400)
+  const reopened=openDatabase(file)
+  assert.equal(readResult(reopened).state.customExpenseCategories[0]?.name,'Аренда офиса')
+  assert.equal(readResult(reopened).state.expenses.find(e=>e.id===customExpense.id)?.tripId,'')
+  reopened.close()
 
   const bad = await fetch(`${base}/api/trips`, {
     method: 'POST',

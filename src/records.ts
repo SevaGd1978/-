@@ -1,3 +1,4 @@
+import { isCustomExpenseCategory } from './expenseCatalog.ts'
 import { finalizeTripRoute, parseRouteKind, validateTripRoute } from './tripRoute.ts'
 import type {
   Driver,
@@ -237,7 +238,7 @@ export function parseExpense(value: unknown): TripExpense | null {
     tripId,
     date: day(row.date),
     category:
-      typeof category === 'string' && EXPENSE_CATEGORY.has(category as ExpenseCategory)
+      typeof category === 'string' && (EXPENSE_CATEGORY.has(category as ExpenseCategory) || isCustomExpenseCategory(category))
         ? (category as ExpenseCategory)
         : null,
     amount: money(row.amount),
@@ -260,11 +261,12 @@ export function parseExpense(value: unknown): TripExpense | null {
     if (manual == null) return null
     vat = manual
   }
-  const shared = parsed.category === 'toll' || parsed.category === 'platon' || parsed.category === 'workshop' || parsed.category === 'fuel'
+  const custom = isCustomExpenseCategory(parsed.category)
+  const shared = custom || parsed.category === 'toll' || parsed.category === 'platon' || parsed.category === 'workshop' || parsed.category === 'fuel'
   return {
     id: parsed.id,
     vehicleId: shared ? '' : parsed.vehicleId,
-    tripId: parsed.tripId,
+    tripId: custom ? '' : parsed.tripId,
     date: parsed.date,
     category: parsed.category,
     amount: parsed.amount,

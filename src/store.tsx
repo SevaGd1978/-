@@ -12,6 +12,7 @@ interface DataApi {
   saveTrip: (trip: Trip) => Promise<boolean>
   deleteTrip: (id: string) => Promise<boolean>
   saveExpense: (expense: TripExpense) => Promise<boolean>
+  createExpenseCategory: (name: string) => Promise<boolean>
   deleteExpense: (id: string) => Promise<boolean>
   saveRepair: (job: RepairJob) => Promise<boolean>
   deleteRepair: (id: string) => Promise<boolean>
@@ -24,7 +25,7 @@ interface DataApi {
   resetDemo: () => Promise<boolean>
 }
 
-const EMPTY: State = { vehicles: [], drivers: [], trips: [], expenses: [], repairs: [], payments: [], customers: [] }
+const EMPTY: State = { vehicles: [], drivers: [], trips: [], expenses: [], repairs: [], payments: [], customers: [], customExpenseCategories: [] }
 
 const DataContext = createContext<DataApi | null>(null)
 
@@ -75,7 +76,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const apply = useCallback((snapshot: Snapshot) => {
     versionRef.current = snapshot.version
     readyRef.current = true
-    setState(snapshot.state)
+    setState({...snapshot.state,customExpenseCategories:snapshot.state.customExpenseCategories??[]})
     setReady(true)
     setOffline(false)
   }, [])
@@ -153,6 +154,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     reload: refresh,
     saveTrip: (trip) => write('POST', '/api/trips', 'Рейс сохранён', trip),
     deleteTrip: (id) => write('DELETE', `/api/trips/${id}`, 'Рейс удалён'),
+    createExpenseCategory: (name)=>write('POST','/api/expense-categories','Категория создана',{name}),
     saveExpense: (expense) => write('POST', '/api/expenses', 'Расход сохранён', expense),
     deleteExpense: (id) => write('DELETE', `/api/expenses/${id}`, 'Расход удалён'),
     saveRepair: (job) => write('POST', '/api/repairs', 'Заявка в ремзону сохранена', job),

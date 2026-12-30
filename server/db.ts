@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto'
+import { builtinExpenseLabels, expenseCategoryKey, isCustomExpenseCategory, normalizeExpenseCategoryName } from '../src/expenseCatalog.ts'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ensureAccounts } from './accounts.ts'
 import { ensureRoadCache } from './roads.ts'
 import { createSeed } from '../src/seed.ts'
-import type { Driver, Payment, RepairJob, State, Trip, TripExpense, Vehicle } from '../src/types.ts'
+import type { CustomExpenseCategory, Driver, Payment, RepairJob, State, Trip, TripExpense, Vehicle } from '../src/types.ts'
 
 export type DbResult = { ok: true; version: number; state: State } | { ok: false; status: number; error: string }
 
@@ -76,6 +78,11 @@ CREATE TABLE IF NOT EXISTS payments (
   counterparty TEXT NOT NULL,
   comment TEXT NOT NULL,
   position INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS custom_expense_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL UNIQUE
 );
 CREATE TABLE IF NOT EXISTS customers (
   name TEXT PRIMARY KEY,
@@ -225,9 +232,23 @@ export function deleteTrip(db: Sql, id: string): DbResult {
   })
 }
 
+export function createExpenseCategory(db: Sql, raw: unknown): DbResult {
+  return transaction(db, () => {
+    const name=normalizeExpenseCategoryName(raw)
+    if(!name) return fail(400,'Укажите название категории (до 80 символов)')
+    const key=expenseCategoryKey(name)
+    if(Object.values(builtinExpenseLabels).some(label=>expenseCategoryKey(label)===key) || db.prepare('SELECT id FROM custom_expense_categories WHERE name_key=?').get(key)) return fail(409,'Такая категория уже существует')
+    const id=`custom_${randomUUID().replace(/-/g,'')}`
+    db.prepare('INSERT INTO custom_expense_categories (id,name,name_key) VALUES (?,?,?)').run(id,name,key)
+    return done(db)
+  })
+}
+
 export function saveExpense(db: Sql, expense: TripExpense): DbResult {
   return transaction(db, () => {
-    const shared = expense.category === 'toll' || expense.category === 'platon' || expense.category === 'workshop' || expense.category === 'fuel'
+    const custom=isCustomExpenseCategory(expense.category)
+    if(custom && !count(db, 'SELECT COUNT(*) AS n FROM custom_expense_categories WHERE id=?', expense.category)) return fail(400,'Категория расходов не найдена')
+    const shared = custom || expense.category === 'toll' || expense.category === 'platon' || expense.category === 'workshop' || expense.category === 'fuel'
     const vehicleId = shared ? '' : expense.vehicleId
     if (vehicleId && !count(db, `SELECT COUNT(*) AS n FROM vehicles WHERE id = ?`, vehicleId)) {
       return fail(400, 'Выберите машину из парка')
@@ -237,11 +258,11 @@ export function saveExpense(db: Sql, expense: TripExpense): DbResult {
       `INSERT INTO expenses (id, trip_id, vehicle_id, date, category, amount, vat, comment, position)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
-         vehicle_id = excluded.vehicle_id, date = excluded.date, category = excluded.category,
+         vehicle_id = excluded.vehicle_id, trip_id = CASE WHEN substr(excluded.category, 1, 7) = 'custom_' THEN '' ELSE expenses.trip_id END, date = excluded.date, category = excluded.category,
          amount = excluded.amount, vat = excluded.vat, comment = excluded.comment`,
     ).run(
       expense.id,
-      expense.tripId,
+      custom ? '' : expense.tripId,
       vehicleId,
       expense.date,
       expense.category,
@@ -664,6 +685,7 @@ function readState(db: Sql): State {
         `SELECT id, trip_id AS tripId, date, amount, method, counterparty, comment FROM payments ORDER BY position DESC`,
       )
       .all() as unknown as Payment[],
+    customExpenseCategories: db.prepare(`SELECT id, name FROM custom_expense_categories ORDER BY name_key`).all() as unknown as CustomExpenseCategory[],
     customers: (
       db.prepare(`SELECT name FROM customers ORDER BY seen_at DESC, name`).all() as { name: string }[]
     ).map((row) => row.name),
